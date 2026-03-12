@@ -1,0 +1,191 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=YOUR_GEMINI_API_KEY",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{$json}}"
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [-48, -432],
+      "name": "Gemini AI Request"
+    },
+    {
+      "parameters": {
+        "format": "resolved"
+      },
+      "type": "n8n-nodes-base.emailReadImap",
+      "typeVersion": 2.1,
+      "position": [-832, -368],
+      "name": "Email Trigger (IMAP)",
+      "credentials": {
+        "imap": {
+          "name": "YOUR_IMAP_CREDENTIAL"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.ocr.space/parse/image",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "YOUR_OCR_API_KEY"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "attachment"
+            },
+            {
+              "name": "language",
+              "value": "eng"
+            },
+            {
+              "name": "isOverlayRequired",
+              "value": "false"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [-464, -416],
+      "name": "OCR API Request"
+    },
+    {
+      "parameters": {
+        "jsCode": "if (!$binary.attachment_0) {\n  return [];\n}\n\nitems[0].binary = {};\nitems[0].binary.attachment = $binary.attachment_0;\nreturn items;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-656, -560],
+      "name": "Extract Email Attachment"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ocrText = $json[\"ParsedResults\"][0][\"ParsedText\"];\n\nconst jsonBody = {\n  contents: [\n    {\n      parts: [\n        {\n          text: `Convert the following OCR text into structured invoice JSON with fields: invoice_number, invoice_date, vendor_name, total_amount.\\n\\n${ocrText}`\n        }\n      ]\n    }\n  ]\n};\n\nreturn [{ json: jsonBody }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-256, -544],
+      "name": "Prepare Gemini Prompt"
+    },
+    {
+      "parameters": {
+        "jsCode": "const aiResponse = $json[\"contents\"]?.[0]?.[\"parts\"]?.[0]?.[\"text\"]\n                  || $json[\"choices\"]?.[0]?.[\"message\"]?.[\"content\"]?.[0]?.[\"text\"]\n                  || \"\";\n\nconst plainText = aiResponse.replace(/\\r/g, \"\").trim();\n\nitems[0].json.invoiceText = plainText;\n\nreturn items;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [160, -432],
+      "name": "Extract AI Response"
+    },
+    {
+      "parameters": {
+        "fromEmail": "your-email@example.com",
+        "toEmail": "={{ $('Email Trigger (IMAP)').item.json.from.value[0].address }}",
+        "subject": "Here is your Processed Invoice Details",
+        "emailFormat": "text",
+        "text": "={{ $json.candidates[0].content.parts[0].text }}"
+      },
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [320, -480],
+      "name": "Send Email",
+      "credentials": {
+        "smtp": {
+          "name": "YOUR_SMTP_CREDENTIAL"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Email Trigger (IMAP)": {
+      "main": [
+        [
+          {
+            "node": "Extract Email Attachment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Email Attachment": {
+      "main": [
+        [
+          {
+            "node": "OCR API Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OCR API Request": {
+      "main": [
+        [
+          {
+            "node": "Prepare Gemini Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Gemini Prompt": {
+      "main": [
+        [
+          {
+            "node": "Gemini AI Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini AI Request": {
+      "main": [
+        [
+          {
+            "node": "Extract AI Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract AI Response": {
+      "main": [
+        [
+          {
+            "node": "Send Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
